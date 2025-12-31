@@ -1,0 +1,136 @@
+name: PR Preview Environment
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+permissions:
+  contents: read
+  packages: write
+  pull-requests: write
+
+jobs:
+  build-preview:
+    name: Build Preview Image
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate preview tag
+        id: tag
+        run: |
+          PR_NUMBER=${{ github.event.pull_request.number }}
+          SHORT_SHA=$(echo ${{ github.event.pull_request.head.sha }} | cut -c1-7)
+          TAG="pr-${PR_NUMBER}-${SHORT_SHA}"
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "pr_number=${PR_NUMBER}" >> $GITHUB_OUTPUT
+
+      - name: Build and push preview image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.title=Preview for PR #${{ steps.tag.outputs.pr_number }}
+            org.opencontainers.image.description=Preview environment
+            org.opencontainers.image.source=${{ github.event.pull_request.html_url }}
+
+      - name: Trigger preview deployment
+        uses: peter-evans/repository-dispatch@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository_owner }}/cluster-apps
+          event-type: create-preview
+          client-payload: |
+            {
+              "service_name": "${{ github.event.repository.name }}",
+              "pr_number": "${{ steps.tag.outputs.pr_number }}",
+              "image_tag": "${{ steps.tag.outputs.tag }}",
+              "pr_url": "${{ github.event.pull_request.html_url }}",
+              "pr_title": "${{ github.event.pull_request.title }}"
+            }
+
+      - name: Comment on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = ${{ steps.tag.outputs.pr_number }};
+            const tag = '${{ steps.tag.outputs.tag }}';
+            const image = '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:' + tag;
+
+            const body = `## 🚀 Preview Environment
+
+            Your preview environment is being created!
+
+            - **Image**: \`${image}\`
+            - **Tag**: \`${tag}\`
+
+            The preview environment will be available shortly. Check the [cluster-apps repository](https://github.com/${{ github.repository_owner }}/cluster-apps/actions) for deployment status.
+
+            ---
+            <sub>Preview environments are automatically cleaned up when the PR is closed.</sub>
+            `;
+
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              body: body
+            });
+
+  cleanup-preview:
+    name: Cleanup Preview Environment
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Trigger preview cleanup
+        uses: peter-evans/repository-dispatch@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository_owner }}/cluster-apps
+          event-type: destroy-preview
+          client-payload: |
+            {
+              "service_name": "${{ github.event.repository.name }}",
+              "pr_number": "${{ github.event.pull_request.number }}"
+            }
+
+      - name: Comment on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = `## 🧹 Preview Environment Cleanup
+
+            Preview environment for this PR has been scheduled for cleanup.
+
+            ---
+            <sub>Preview resources will be removed from the cluster.</sub>
+            `;
+
+            github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: ${{ github.event.pull_request.number }},
+              body: body
+            });

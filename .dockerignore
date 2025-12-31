@@ -1,0 +1,43 @@
+# Git
+.git
+.gitignore
+
+# CI/CD
+.github
+
+# Documentation
+README.md
+docs/
+
+# Tests
+tests/
+*.test.*
+*.spec.*
+
+# Dependencies (customize based on your language)
+node_modules/
+__pycache__/
+*.pyc
+vendor/
+target/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Build artifacts (customize based on your language)
+dist/
+build/
+out/
+bin/
