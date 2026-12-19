@@ -17,7 +17,7 @@ jobs:
   build-preview:
     name: Build Preview Image
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: arc-runner-set
 
     steps:
       - name: Checkout code
@@ -101,7 +101,7 @@ jobs:
   cleanup-preview:
     name: Cleanup Preview Environment
     if: github.event.action == 'closed'
-    runs-on: ubuntu-latest
+    runs-on: arc-runner-set
 
     steps:
       - name: Trigger preview cleanup
